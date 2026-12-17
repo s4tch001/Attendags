@@ -1,0 +1,47 @@
+# Dependencies and build output
+node_modules/
+.next/
+.open-next/
+.wrangler/
+out/
+dist/
+coverage/
+next-env.d.ts
+*.tsbuildinfo
+
+# Environment and credentials
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.jwk
+*.keystore
+.npmrc
+.netrc
+.credentials/
+secrets/
+.secrets/
+
+# Local data, exports and logs
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+*.dump
+*.bak
+*.log
+npm-debug.log*
+*.har
+
+# Editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

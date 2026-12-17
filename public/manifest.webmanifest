@@ -1,0 +1,10 @@
+{
+  "name": "Attendags",
+  "short_name": "Attendags",
+  "start_url": "/",
+  "display": "standalone",
+  "icons": [
+    { "src": "/attendags-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/attendags-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

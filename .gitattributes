@@ -1,0 +1,13 @@
+* text=auto eol=lf
+
+# Preserve binary assets without line-ending conversion.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary
+*.gif binary
+*.woff binary
+*.woff2 binary
+*.pdf binary
+*.zip binary

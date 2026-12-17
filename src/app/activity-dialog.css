@@ -1,0 +1,28 @@
+.activity-dialog {
+  display: none;
+  width: min(calc(100% - 1.25rem), 42rem);
+  gap: 0.8rem;
+}
+
+.activity-dialog[open] { display: grid; }
+.activity-header, .activity-pagination { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.activity-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.5rem; }
+.activity-pagination { flex-wrap: wrap; }
+
+.activity-scroll {
+  position: relative;
+  min-block-size: 7rem;
+  max-block-size: min(57dvh, 30rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-inline-end: 0.25rem;
+}
+
+.activity-page-title { padding-block: 0.4rem; color: var(--ink-muted); font-size: 0.78rem; font-weight: 700; }
+.activity-list { display: grid; gap: 0.5rem; margin-block-end: 0.6rem; }
+.activity-list > li { border: 1px solid var(--line); border-radius: 0.68rem; padding: 0.65rem; overflow-wrap: anywhere; }
+
+@media (width < 380px) {
+  .activity-search { grid-template-columns: minmax(0, 1fr); }
+  .activity-pagination .outline-button { padding-inline: 0.6rem; }
+}
