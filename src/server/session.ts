@@ -72,7 +72,7 @@ export async function createSession(
   return true;
 }
 
-export async function readSession() {
+export const readSession = cache(async function readSession() {
   const token = await readCookie();
   if (!token) return null;
 
@@ -84,7 +84,7 @@ export async function readSession() {
   const { id, name, username, role, remembered, expires_at: expiresAt } = session;
   return { account: { id, name, username, role }, token, digest, expiresAt, remembered: remembered === 1, checkedAt: now * 1000,
     canRenew: remembered === 1 && expiresAt - now <= renewWindowSeconds, seenThrough: session.notifications_seen_through };
-}
+});
 
 export const requireSession = cache(async () => {
   const session = await readSession();

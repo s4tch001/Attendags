@@ -4,10 +4,13 @@ const themeEvent = "attendags:theme";
 
 type Theme = "light" | "dark";
 
-export const themeBootstrap = `try {
-  const theme = localStorage.getItem(${JSON.stringify(themeKey)});
+export function themeBootstrap(accountId?: string) {
+  const key = accountId ? `${themeKey}:${accountId}` : themeKey;
+  return `try {
+  const theme = localStorage.getItem(${JSON.stringify(key).replace(/</g, "\\u003c")});
   if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
 } catch {}`;
+}
 
 function applyTheme(theme: string | null) {
   if (theme === "light" || theme === "dark") {
