@@ -14,7 +14,7 @@ export async function updatePayments({ employeeId, bossId, sessionDigest, dates,
     WITH eligible AS MATERIALIZED (
       SELECT a.work_date FROM json_each(?) d
       JOIN attendance a ON a.employee_id = ? AND a.work_date = d.value
-      WHERE coalesce(a.reviewed_status, a.submitted_status) <> 'absent'
+      WHERE a.reviewed_status IN ('present', 'half_day')
     )
     UPDATE attendance SET payment_paid = ?, payment_note = CASE WHEN ? THEN ? ELSE payment_note END,
       payment_at = max(?, coalesce(payment_at, 0) + 1), payment_by = ?

@@ -46,6 +46,7 @@ export function PaymentsDialog({ initialMonth, employeeId, employeeName, account
     : snapshot ? applyMonthChanges(snapshot.statuses, changes[`${accountId}:${employeeId}:${month}`], snapshot.readStartedAt) : {};
   const dates = Array.from({ length: dayCount }, (_, index) => `${month}-${String(index + 1).padStart(2, "0")}`);
   const eligible = dates.filter(date => isPayable(statuses[date]));
+  const visibleDates = dates.filter(date => isPayable(statuses[date]) || statuses[date] === "pending");
   const checked = selected.filter(date => isPayable(statuses[date]));
   const checkedDates = new Set(checked);
   const paidDates = new Set(eligible.filter(alreadyPaid));
@@ -187,7 +188,7 @@ export function PaymentsDialog({ initialMonth, employeeId, employeeName, account
           </div>
           <p className="text-sm text-(--ink-muted)" role="status">{checked.length} selected</p>
           <div className="payment-date-list" key={month}>
-            {eligible.map(date => {
+            {visibleDates.map(date => {
               const status = statuses[date];
               const selectable = isPayable(status);
               return (

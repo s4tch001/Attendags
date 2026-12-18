@@ -13,7 +13,7 @@ export function mergePaymentStates(previous: MonthPayments, changes: PaymentChan
 }
 
 export function isPayable(status: DisplayStatus | undefined) {
-  return Boolean(status && status !== "absent");
+  return status === "present" || status === "half_day";
 }
 
 export function paymentLabel(paid: boolean) {
