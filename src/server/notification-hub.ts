@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
+import { isAccountId } from "../lib/account";
 import type { AttendanceRole, AttendanceViewer } from "../lib/attendance-time";
-import type { CalendarMessage, InboxReadMessage } from "../lib/realtime";
+import type { CalendarMessage, ChatResetKind, InboxReadMessage } from "../lib/realtime";
 import { findSession } from "./session-record";
 
 export class NotificationHub extends DurableObject<CloudflareEnv> {
@@ -26,9 +27,19 @@ export class NotificationHub extends DurableObject<CloudflareEnv> {
         return new Response(null, { status: 401 });
       }
 
+      const chatRole = role === "boss" || role === "employee";
+      const wasOnline = chatRole && this.isChatOnline(accountId);
       const pair = new WebSocketPair();
       this.ctx.acceptWebSocket(pair[1], [role, accountId, session]);
       pair[1].serializeAttachment(expiresAt);
+      if (chatRole) {
+        if (!wasOnline) {
+          await this.recordChatPresence(accountId, true, Date.now());
+          this.notifyPeerPresence(pair[1]);
+        }
+        const alarm = await this.ctx.storage.getAlarm();
+        if (alarm === null || alarm > expiresAt * 1000) await this.ctx.storage.setAlarm(expiresAt * 1000);
+      }
       return new Response(null, { status: 101, webSocket: pair[0] });
     });
   }
@@ -50,6 +61,98 @@ export class NotificationHub extends DurableObject<CloudflareEnv> {
   async publishInboxRead(accountId: string, role: AttendanceViewer, change: InboxReadMessage) {
     this.broadcast(accountId, JSON.stringify(change), role);
     await this.publishActivity();
+  }
+
+  async publishChatChange(accountIds: string[]) {
+    for (const id of new Set(accountIds)) {
+      this.broadcast(id, "chat", "boss");
+      this.broadcast(id, "chat", "employee");
+    }
+  }
+
+  async publishChatReset(kind: ChatResetKind) {
+    this.broadcast("boss", `chat-reset:${kind}`);
+    this.broadcast("employee", `chat-reset:${kind}`);
+  }
+
+  async getChatPresence(accountIds: string[]) {
+    return accountIds.filter(id => this.isChatOnline(id));
+  }
+
+  private isChatOnline(id: string, excluding?: WebSocket) {
+    const now = Date.now() / 1000;
+    return this.ctx.getWebSockets(id).some(socket => {
+      const tags = this.ctx.getTags(socket);
+      const expiry = socket.deserializeAttachment();
+      return socket !== excluding && socket.readyState === WebSocket.OPEN && (tags.includes("boss") || tags.includes("employee"))
+        && typeof expiry === "number" && expiry > now;
+    });
+  }
+
+  private async recordChatPresence(accountId: string, online: boolean, time: number) {
+    try {
+      if (online) {
+        await this.env.DB.prepare(`
+          INSERT INTO chat_presence (account_id, last_online_at, is_connected) VALUES (?, ?, 1)
+          ON CONFLICT(account_id) DO UPDATE SET last_online_at = max(last_online_at, excluded.last_online_at), is_connected = 1
+        `).bind(accountId, time).run();
+      } else {
+        await this.env.DB.prepare(`
+          INSERT INTO chat_presence (account_id, last_online_at, is_connected) VALUES (?, ?, 0)
+          ON CONFLICT(account_id) DO UPDATE SET last_online_at = max(last_online_at, excluded.last_online_at), is_connected = 0
+          WHERE is_connected = 1 OR last_online_at < excluded.last_online_at
+        `).bind(accountId, time).run();
+      }
+    } catch {
+      console.error("Chat presence persistence unavailable.");
+    }
+  }
+
+  private notifyPeerPresence(socket: WebSocket) {
+    const tags = this.ctx.getTags(socket);
+    if (tags.includes("boss")) this.broadcast("employee", "chat");
+    if (tags.includes("employee")) this.broadcast("boss", "chat");
+  }
+
+  private async endChatPresence(socket: WebSocket) {
+    const tags = this.ctx.getTags(socket);
+    const accountId = tags.find(isAccountId);
+    const expiry = socket.deserializeAttachment();
+    if (!accountId || (!tags.includes("boss") && !tags.includes("employee")) || typeof expiry !== "number" || expiry <= 0) return;
+    // Mark this socket as handled before checking the other open tabs.
+    socket.serializeAttachment(-expiry);
+    if (this.isChatOnline(accountId, socket)) return;
+    await this.recordChatPresence(accountId, false, Math.min(Date.now(), expiry * 1000));
+    this.notifyPeerPresence(socket);
+  }
+
+  async webSocketClose(socket: WebSocket) {
+    await this.ctx.blockConcurrencyWhile(() => this.endChatPresence(socket));
+  }
+
+  async webSocketError(socket: WebSocket) {
+    await this.ctx.blockConcurrencyWhile(() => this.endChatPresence(socket));
+    socket.close(1011, "Reconnect");
+  }
+
+  async alarm() {
+    await this.ctx.blockConcurrencyWhile(async () => {
+      const now = Date.now();
+      let nextExpiry = Infinity;
+      for (const role of ["boss", "employee"]) {
+        for (const socket of this.ctx.getWebSockets(role)) {
+          const expiry = socket.deserializeAttachment();
+          if (typeof expiry !== "number" || expiry <= 0) continue;
+          if (expiry * 1000 <= now) {
+            await this.endChatPresence(socket);
+            if (socket.readyState === WebSocket.OPEN) socket.close(4001, "Session expired");
+          } else if (socket.readyState === WebSocket.OPEN) {
+            nextExpiry = Math.min(nextExpiry, expiry * 1000);
+          }
+        }
+      }
+      if (Number.isFinite(nextExpiry)) await this.ctx.storage.setAlarm(nextExpiry);
+    });
   }
 
   private sendCalendar(change: CalendarMessage) {
@@ -74,9 +177,12 @@ export class NotificationHub extends DurableObject<CloudflareEnv> {
   }
 
   async disconnect(tag: string) {
-    for (const socket of this.ctx.getWebSockets(tag)) {
-      if (socket.readyState === WebSocket.OPEN) socket.close(4001, "Session changed");
-    }
+    await this.ctx.blockConcurrencyWhile(async () => {
+      for (const socket of this.ctx.getWebSockets(tag)) {
+        await this.endChatPresence(socket);
+        if (socket.readyState === WebSocket.OPEN) socket.close(4001, "Session changed");
+      }
+    });
   }
 
   webSocketMessage(socket: WebSocket) {

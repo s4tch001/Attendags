@@ -15,6 +15,10 @@ next-env.d.ts
 !.env.example
 .dev.vars
 .dev.vars.*
+wrangler.production*.json
+wrangler.production*.jsonc
+wrangler.*.local.json
+wrangler.*.local.jsonc
 *.pem
 *.key
 *.p12

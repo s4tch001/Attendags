@@ -6,6 +6,7 @@ import type { PasswordService } from "./password-service";
 declare global {
   interface CloudflareEnv {
     DB: D1Database;
+    CHAT_MEDIA: R2Bucket;
     VAPID_PUBLIC_KEY: string;
     VAPID_PRIVATE_KEY: string;
     PASSWORD_SERVICE: DurableObjectNamespace<PasswordService>;

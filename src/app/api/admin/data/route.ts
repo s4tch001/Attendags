@@ -1,12 +1,13 @@
 import type { NextRequest } from "next/server";
-import { dataPageSize, deleteAllConfirmation } from "../../../../lib/admin-data";
-import { deleteAdminRows, deleteAllAdminData, readAdminData } from "../../../../server/admin-data";
+import { clearChatMediaConfirmation, clearChatsConfirmation, dataPageSize, deleteAllConfirmation } from "../../../../lib/admin-data";
+import { clearAdminChats, deleteAdminRows, deleteAllAdminData, readAdminChatStatus, readAdminData } from "../../../../server/admin-data";
 import { isSameOrigin, privateJson, readJson } from "../../../../server/http";
 import { readSession } from "../../../../server/session";
 
 export async function GET(request: NextRequest) {
   if ((await readSession())?.account.role !== "master") return privateJson({ error: "Access denied." }, 403);
   const kind = request.nextUrl.searchParams.get("kind");
+  if (kind === "chat-status") return privateJson(await readAdminChatStatus());
   if (kind !== "attendance" && kind !== "notifications" && kind !== "activity") return privateJson({ error: "Invalid data type." }, 400);
   const page = await readAdminData(kind, request.nextUrl.searchParams.get("cursor"));
   return page ? privateJson(page) : privateJson({ error: "Invalid page cursor." }, 400);
@@ -23,6 +24,11 @@ export async function DELETE(request: NextRequest) {
     if (kind === "all" && confirmation === deleteAllConfirmation) {
       await deleteAllAdminData();
       return privateJson({ ok: true });
+    }
+    if ((kind === "chats" && confirmation === clearChatsConfirmation) ||
+      (kind === "chat-media" && confirmation === clearChatMediaConfirmation)) {
+      const { pending } = await clearAdminChats(kind === "chats" ? "all" : "media");
+      return privateJson({ ok: true, pending });
     }
     if ((kind === "attendance" || kind === "notifications" || kind === "activity") && Array.isArray(keys)
       && keys.length > 0 && keys.length <= dataPageSize

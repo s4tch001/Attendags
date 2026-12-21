@@ -13,7 +13,7 @@ import { CalendarMonthNav } from "./calendar-month-nav";
 type PaymentMonth = { statuses: MonthStatuses; payments: MonthPayments; readStartedAt: number; employeeId: string | null };
 
 export function PaymentBadge({ paid }: { paid: boolean }) {
-  return <span className="payment-badge" data-paid={paid}>{paymentLabel(paid)}</span>;
+  return <span className="payment-badge" data-paid={paid} aria-label={paid ? "Paid" : "Unpaid"}>{paymentLabel(paid)}</span>;
 }
 
 export function PaymentsDialog({ initialMonth, employeeId, employeeName, accountId, initialStatuses, initialPayments, paymentUpdates, onClose, onSaved }: {
@@ -131,7 +131,7 @@ export function PaymentsDialog({ initialMonth, employeeId, employeeName, account
         return;
       }
       const result = await response.json() as { changes: PaymentChange[] };
-      setFeedback({ text: `${checked.length} ${checked.length === 1 ? "date" : "dates"} marked ${paymentLabel(paid).toLowerCase()}.` });
+      setFeedback({ text: `${checked.length} ${checked.length === 1 ? "date" : "dates"} marked ${paid ? "paid" : "unpaid"}.` });
       setSelected([]);
       setNote("");
       setClearNote(false);

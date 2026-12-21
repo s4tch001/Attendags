@@ -1,5 +1,7 @@
 import handler from "../.open-next/worker.js";
-import { connectNotifications } from "./server/notification-socket";
+import { connectNotifications, notificationHubName } from "./server/notification-socket";
+import { nextChatDeletionAt } from "./lib/chat-storage";
+import { maintainChatStorage } from "./server/chat-storage";
 
 export { PasswordService } from "./server/password-service";
 export { NotificationHub } from "./server/notification-hub";
@@ -7,13 +9,13 @@ export { NotificationHub } from "./server/notification-hub";
 function securityPolicy(nonce: string, url: URL) {
   return [
     "default-src 'none'",
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'`,
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' 'wasm-unsafe-eval'`,
     "script-src-attr 'none'",
     "worker-src 'self'",
     "manifest-src 'self'",
     `style-src 'self' 'nonce-${nonce}'`,
     "font-src 'self'",
-    "img-src 'self' data:",
+    "img-src 'self' data: blob:",
     `connect-src 'self' ${url.protocol === "https:" ? "wss" : "ws"}://${url.host}`,
     "form-action 'self'",
     "base-uri 'none'",
@@ -22,6 +24,17 @@ function securityPolicy(nonce: string, url: URL) {
 }
 
 export default {
+  async scheduled(controller, env) {
+    const scheduledAt = controller.scheduledTime;
+    try {
+      await maintainChatStorage(env.DB, env.CHAT_MEDIA, scheduledAt);
+    } finally {
+      // Invalidate open conversations and the unread count at the annual boundary.
+      if (nextChatDeletionAt(scheduledAt - 1) === scheduledAt) {
+        await env.NOTIFICATION_HUB.getByName(notificationHubName).publishChatReset("all");
+      }
+    }
+  },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname === "/api/notifications/socket") return connectNotifications(request, url, env);

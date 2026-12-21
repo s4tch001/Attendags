@@ -1,7 +1,7 @@
 import { sendPush } from "./push";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import type { AttendanceRole, AttendanceViewer } from "../lib/attendance-time";
-import type { CalendarMessage, InboxReadMessage } from "../lib/realtime";
+import type { CalendarMessage, ChatResetKind, InboxReadMessage } from "../lib/realtime";
 import type { NotificationHub } from "./notification-hub";
 import { notificationHubName } from "./notification-socket";
 
@@ -26,6 +26,19 @@ export function publishCalendar(change: CalendarMessage) {
 
 export function publishActivity() {
   deliver((hub) => hub.publishActivity());
+}
+
+export function publishChatChange(accountIds: string[]) {
+  deliver(hub => hub.publishChatChange(accountIds));
+}
+
+export function publishChatReset(kind: ChatResetKind) {
+  deliver(hub => hub.publishChatReset(kind));
+}
+
+export async function getChatPresence(accountIds: string[]) {
+  const { env } = getCloudflareContext();
+  return env.NOTIFICATION_HUB.getByName(notificationHubName).getChatPresence(accountIds);
 }
 
 export function publishInboxRead(accountId: string, role: AttendanceViewer, change: Omit<InboxReadMessage, "type">) {

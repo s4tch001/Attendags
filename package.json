@@ -19,6 +19,8 @@
   "dependencies": {
     "@block65/webcrypto-web-push": "^2.0.0",
     "@fontsource-variable/dm-sans": "5.3.1",
+    "@jsquash/webp": "1.5.0",
+    "@tanstack/react-query": "5.108.9",
     "lucide-react": "1.92.0",
     "next": "16.5.2",
     "react": "19.3.1",

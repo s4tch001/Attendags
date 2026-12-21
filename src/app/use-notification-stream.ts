@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { activityChanged, calendarChanged, inboxRead, realtimeReconnected, type CalendarMessage, type InboxReadMessage } from "../lib/realtime";
+import { activityChanged, calendarChanged, chatReset, chatUpdated, inboxRead, realtimeReconnected, type CalendarMessage, type InboxReadMessage } from "../lib/realtime";
 
 export const notificationSessionChanged = "attendags:session-changed";
 
@@ -50,6 +50,7 @@ export function useNotificationStream(sync: (signal: AbortSignal) => Promise<boo
         lastMessage = Date.now();
         if (connected) window.dispatchEvent(new Event(realtimeReconnected));
         connected = true;
+        window.dispatchEvent(new Event(chatUpdated));
         void catchUp();
         heartbeat = window.setInterval(() => {
           if (connection.readyState !== WebSocket.OPEN) return;
@@ -62,6 +63,11 @@ export function useNotificationStream(sync: (signal: AbortSignal) => Promise<boo
         failures = 0;
         if (event.data === "changed") void catchUp();
         if (event.data === "activity") window.dispatchEvent(new Event(activityChanged));
+        if (event.data === "chat") window.dispatchEvent(new Event(chatUpdated));
+        if (event.data === "chat-reset:all" || event.data === "chat-reset:media") {
+          window.dispatchEvent(new CustomEvent(chatReset, { detail: event.data === "chat-reset:all" ? "all" : "media" }));
+          window.dispatchEvent(new Event(chatUpdated));
+        }
         if (typeof event.data === "string" && event.data.startsWith("{")) {
           try {
             const message = JSON.parse(event.data) as CalendarMessage | InboxReadMessage;
@@ -77,7 +83,10 @@ export function useNotificationStream(sync: (signal: AbortSignal) => Promise<boo
         socket = null;
         window.clearInterval(heartbeat);
         if (lifetime.signal.aborted) return;
-        if (event.code === 4001) void catchUp();
+        if (event.code === 4001) {
+          window.dispatchEvent(new CustomEvent(chatReset, { detail: "all" }));
+          void catchUp();
+        }
         const delay = Math.min(1000 * 2 ** failures, 30_000);
         failures = Math.min(failures + 1, 5);
         retry = window.setTimeout(connect, delay + Math.random() * 250);
@@ -87,7 +96,10 @@ export function useNotificationStream(sync: (signal: AbortSignal) => Promise<boo
     function resume() {
       if (document.hidden || lifetime.signal.aborted) return;
       if (!socket) connect();
-      else if (socket.readyState === WebSocket.OPEN) void catchUp();
+      else if (socket.readyState === WebSocket.OPEN) {
+        void catchUp();
+        window.dispatchEvent(new Event(chatUpdated));
+      }
     }
 
     connect();

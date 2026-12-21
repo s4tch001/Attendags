@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { isAccountId, isManagedRole, isNewPassword, normalizeUsername } from "../../../../lib/account";
 import { archiveManagedAccount, createManagedAccount, editManagedAccount, listSupervisors } from "../../../../server/accounts";
 import { isSameOrigin, privateJson, readJson } from "../../../../server/http";
-import { disconnectNotificationSockets } from "../../../../server/notification-delivery";
+import { disconnectNotificationSockets, publishChatReset } from "../../../../server/notification-delivery";
 import { readSession } from "../../../../server/session";
 
 export async function GET(request: NextRequest) {
@@ -41,6 +41,7 @@ async function mutateAccount(request: NextRequest) {
         return privateJson({ error: "Enter a name, a valid username, and a password of at least 12 characters." }, 400);
       }
       const account = await createManagedAccount(profile, values.role, values.password);
+      if (account && account.role !== "supervisor") publishChatReset("all");
       return account ? privateJson({ account }, 201)
         : privateJson({ error: values.role === "supervisor" ? "That username is in use."
           : "That username is in use or this role already has an active account." }, 409);
@@ -54,6 +55,7 @@ async function mutateAccount(request: NextRequest) {
     if (request.method === "DELETE") {
       if (await archiveManagedAccount(id, revision, values.role === "supervisor")) {
         disconnectNotificationSockets(id);
+        if (values.role !== "supervisor") publishChatReset("all");
         return privateJson({ success: true });
       }
       return privateJson({ error: "This account changed. Refresh the page and try again." }, 409);
@@ -64,7 +66,10 @@ async function mutateAccount(request: NextRequest) {
       return privateJson({ error: "Enter a name and a valid username. A new password must have at least 12 characters." }, 400);
     }
     const account = await editManagedAccount(id, revision, profile, values.password, values.role === "supervisor");
-    if (account) disconnectNotificationSockets(id);
+    if (account) {
+      disconnectNotificationSockets(id);
+      if (account.role !== "supervisor") publishChatReset("all");
+    }
     return account ? privateJson({ account })
       : privateJson({ error: "The username is in use or this account changed. Refresh the page and try again." }, 409);
   } catch {

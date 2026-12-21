@@ -23,18 +23,18 @@ The seed command prompts for a password and creates a master account in local D1
 
 ## Cloudflare setup
 
-Create a D1 database in your own Cloudflare account. Replace the placeholder database ID in `wrangler.jsonc` with its ID. Keep the configuration private if it contains deployment identifiers. The Worker configuration defines the Durable Object bindings and migrations.
+Create a D1 database and a private Standard R2 bucket in your own Cloudflare account. Copy `wrangler.jsonc` to `wrangler.production.jsonc` and fill in the database ID and R2 bucket name in the private copy. The production configuration is ignored by Git. The Worker configuration defines the Durable Object bindings and migrations.
 
 Push notifications require a VAPID key pair. Configure `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` as Worker secrets, or use an ignored `.dev.vars` file for local development. Generate a new key pair for your environment and never commit private keys.
 
 ```sh
 npx wrangler secret put VAPID_PUBLIC_KEY
 npx wrangler secret put VAPID_PRIVATE_KEY
-npx wrangler d1 migrations apply attendags --remote
+npx wrangler d1 migrations apply attendags --remote --config wrangler.production.jsonc
 npx opennextjs-cloudflare build
 ```
 
-Deploy the Worker with `npx wrangler deploy`. The Pages project in `cloudflare-pages` forwards requests to the Worker through its APP service binding. Set the service name in `cloudflare-pages/wrangler.jsonc` to match your Worker, then deploy the Pages project from that directory using Wrangler. Provision a master account in the target database securely before allowing sign-in.
+Deploy the Worker with `npx wrangler deploy --config wrangler.production.jsonc`. The Pages project in `cloudflare-pages` forwards requests to the Worker through its APP service binding. Set the service name in `cloudflare-pages/wrangler.jsonc` to match your Worker, then deploy the Pages project from that directory using Wrangler. Provision a master account in the target database securely before allowing sign-in.
 
 ## Verification
 

@@ -18,6 +18,15 @@
       "migrations_dir": "migrations"
     }
   ],
+  "r2_buckets": [
+    {
+      "binding": "CHAT_MEDIA",
+      "bucket_name": "chat-media-local"
+    }
+  ],
+  "triggers": {
+    "crons": ["0 * * * *"]
+  },
   "durable_objects": {
     "bindings": [
       { "name": "PASSWORD_SERVICE", "class_name": "PasswordService" },

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { readAdminData } from "../../../server/admin-data";
+import { readAdminChatStatus, readAdminData } from "../../../server/admin-data";
 import { requireSession } from "../../../server/session";
 import { WorkspaceShell } from "../../workspace-shell";
 import { DataPanel } from "./data-panel";
@@ -8,7 +8,7 @@ import { DataPanel } from "./data-panel";
 export default async function AdminDataPage() {
   const { account, canRenew } = await requireSession();
   if (account.role !== "master") notFound();
-  const initial = await readAdminData("attendance", null);
+  const [initial, chatStatus] = await Promise.all([readAdminData("attendance", null), readAdminChatStatus()]);
 
   return (
     <WorkspaceShell account={account} canRenew={canRenew}>
@@ -17,7 +17,7 @@ export default async function AdminDataPage() {
           <h1 className="workspace-title">Manage data</h1>
           <Link className="outline-button mb-4" href="/admin" prefetch={false}>Back to accounts</Link>
         </div>
-        <DataPanel initial={initial ?? { rows: [], next: null }} />
+        <DataPanel initial={initial ?? { rows: [], next: null }} initialChatStatus={chatStatus} />
       </main>
     </WorkspaceShell>
   );

@@ -17,5 +17,5 @@ export function isPayable(status: DisplayStatus | undefined) {
 }
 
 export function paymentLabel(paid: boolean) {
-  return paid ? "Paid" : "Unpaid";
+  return paid ? "P" : "U";
 }

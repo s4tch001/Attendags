@@ -1,10 +1,13 @@
 "use client";
 
-import { Bell, ClipboardList, KeyRound, LogOut, Menu, Moon, Sun, X } from "lucide-react";
+import { Bell, ClipboardList, KeyRound, LogOut, Menu, MessageCircle, Moon, Sun, X } from "lucide-react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { MouseEvent, ReactNode, RefObject } from "react";
 import { roleLabels, type AccountSummary } from "../lib/account";
+import type { ChatSummary } from "../lib/chat";
 import { ActivityDialog } from "./activity-dialog";
 import { PushSettings, removeDevicePush } from "./push-settings";
 import { PushGuide } from "./push-guide";
@@ -12,6 +15,29 @@ import { ChangePasswordDialog } from "./change-password-dialog";
 import { NotificationList, useLiveNotifications } from "./live-notifications";
 import { notificationSessionChanged } from "./use-notification-stream";
 import { getServerTheme, getTheme, subscribeToTheme, toggleTheme, setThemeAccount } from "./theme";
+
+function ChatLink({ accountId }: { accountId: string }) {
+  const pathname = usePathname();
+  const { data } = useQuery({
+    queryKey: ["chat", accountId, "summary"],
+    queryFn: async ({ signal }) => {
+      const response = await fetch("/api/chat?summary=1", { signal, cache: "no-store" });
+      if (!response.ok) throw new Error("Unable to load chat summary.");
+      return await response.json() as ChatSummary;
+    },
+  });
+  const unreadCount = data?.unreadCount ?? 0;
+
+  return (
+    <Link href="/workspace/chat" prefetch={false} className="icon-button notification-trigger chat-trigger"
+      data-unread={unreadCount > 0 || undefined}
+      aria-label={unreadCount ? `Messages, ${unreadCount} unread` : "Messages"}
+      aria-current={pathname === "/workspace/chat" ? "page" : undefined}>
+      <MessageCircle aria-hidden="true" size={20} />
+      {unreadCount > 0 && <span className="notification-badge chat-unread-badge" aria-hidden="true">{unreadCount > 99 ? "99+" : unreadCount}</span>}
+    </Link>
+  );
+}
 
 function Drawer({
   children,
@@ -105,6 +131,7 @@ export function WorkspaceShell({ account, canRenew = false, children }: {
             </Link>
           </div>
           <div className="flex shrink-0 items-center gap-2">
+            {account && (account.role === "boss" || account.role === "employee") && <ChatLink accountId={account.id} />}
             <button
               type="button"
               className="icon-button"
