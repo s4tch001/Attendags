@@ -13,7 +13,7 @@ const hooks = registerHooks({
     return next(specifier, context);
   },
 });
-const { storeChatImage, cancelChatUpload } = await import("../src/server/chat-storage.ts");
+const { storeChatImage, cancelChatUpload, maintainChatStorage } = await import("../src/server/chat-storage.ts");
 hooks.deregister();
 
 const lossless = Buffer.from("UklGRiwAAABXRUJQVlA4TB8AAAAvAUAAEB8gEEjeHzqN+Z9/AUHRdctFwIfhBgwR/Q8BAA==", "base64");
@@ -39,6 +39,7 @@ function fixture(context) {
         bind(...parameters) {
           return {
             async first() { return statement.get(...parameters) ?? null; },
+            async all() { return { results: statement.all(...parameters) }; },
             async run() { return { meta: { changes: statement.run(...parameters).changes } }; },
           };
         },
@@ -61,7 +62,7 @@ function fixture(context) {
     },
     async delete(key) {
       if (this.failDelete) throw new Error("delete failed");
-      objects.delete(key);
+      for (const item of Array.isArray(key) ? key : [key]) objects.delete(item);
     },
   };
   const input = { senderId: "boss", recipientId: "employee", sessionDigest: "boss-session", bytes: lossless };
@@ -117,4 +118,28 @@ test("an interrupted upload can be canceled before retrying under a new key", as
   assert.equal(quota(), 0);
   bucket.failPut = false;
   assert.equal((await storeChatImage(db, bucket, { ...input, uploadKey: crypto.randomUUID() })).outcome, "stored");
+});
+
+test("scheduled cleanup removes expired chat images and retries failed R2 deletions", async (context) => {
+  const { sqlite, db, objects, bucket, input, quota } = fixture(context);
+  const boundary = Date.now() + 1000;
+  const expired = await storeChatImage(db, bucket, { ...input, uploadKey: crypto.randomUUID() });
+  const retained = await storeChatImage(db, bucket, { ...input, uploadKey: crypto.randomUUID() });
+  const addMessage = sqlite.prepare(`
+    INSERT INTO chat_messages (sender_id, recipient_id, attachment_id, text, created_at, expires_at)
+    VALUES ('boss', 'employee', ?, ?, ?, ?)
+  `);
+  addMessage.run(expired.attachmentId, null, boundary - 10000, boundary);
+  addMessage.run(retained.attachmentId, null, boundary - 10000, boundary + 86400000);
+  addMessage.run(null, "expired text", boundary - 10000, boundary);
+  bucket.failDelete = true;
+  await maintainChatStorage(db, bucket, boundary, true);
+  assert.equal(sqlite.prepare("SELECT count(*) AS count FROM chat_messages WHERE text IS NOT NULL").get().count, 0);
+  assert.equal(objects.size, 2);
+  assert.equal(quota(), lossless.length * 2);
+  bucket.failDelete = false;
+  await maintainChatStorage(db, bucket, boundary + 3600000, false);
+  assert.equal(objects.size, 1);
+  assert.equal(quota(), lossless.length);
+  assert.deepEqual(sqlite.prepare("SELECT attachment_id FROM chat_messages").all().map(row => row.attachment_id), [retained.attachmentId]);
 });

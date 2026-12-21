@@ -2,29 +2,32 @@ export const CHAT_IMAGE_MAX_BYTES = 2_000_000;
 export const CHAT_STORAGE_MAX_BYTES = 9_000_000_000;
 
 const manilaOffset = 8 * 60 * 60 * 1000;
-const firstCleanupYear = 2027;
 
-// The annual cleanup runs at 19:00 Manila time (11:00 UTC), while
-// messages from the entire December 31 calendar day remain available.
+// Cleanup starts at 00:00 in Manila (16:00 UTC on the preceding date).
 export function nextChatDeletionAt(now: number) {
   const manila = new Date(now + manilaOffset);
-  const year = Math.max(firstCleanupYear, manila.getUTCFullYear());
-  const scheduled = Date.UTC(year, 11, 31, 11);
-  return now < scheduled ? scheduled : Date.UTC(year + 1, 11, 31, 11);
+  return Date.UTC(manila.getUTCFullYear(), manila.getUTCMonth(), manila.getUTCDate() + 1) - manilaOffset;
 }
 
 export function chatExpiresAt(createdAt: number) {
   const manila = new Date(createdAt + manilaOffset);
-  const triggerDay = manila.getUTCMonth() === 11 && manila.getUTCDate() === 31;
-  const year = Math.max(firstCleanupYear, manila.getUTCFullYear() + Number(triggerDay));
-  return Date.UTC(year, 11, 31, 11);
+  // Find the first cleanup whose retained period begins after the message's
+  // calendar day. If the corresponding day does not exist in the target
+  // month, that first cleanup is the first day of the following month.
+  const dayAfter = new Date(Date.UTC(manila.getUTCFullYear(), manila.getUTCMonth(), manila.getUTCDate() + 1));
+  const year = dayAfter.getUTCFullYear();
+  const month = dayAfter.getUTCMonth() + 3;
+  const day = dayAfter.getUTCDate();
+  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  return (day <= lastDay ? Date.UTC(year, month, day) : Date.UTC(year, month + 1, 1)) - manilaOffset;
 }
 
 export function chatRetentionCutoff(now: number) {
   const manila = new Date(now + manilaOffset);
   const year = manila.getUTCFullYear();
-  const lastCleanupYear = now >= Date.UTC(year, 11, 31, 11) ? year : year - 1;
-  return lastCleanupYear < firstCleanupYear ? 0 : Date.UTC(lastCleanupYear, 11, 31) - manilaOffset;
+  const month = manila.getUTCMonth() - 3;
+  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  return Date.UTC(year, month, Math.min(manila.getUTCDate(), lastDay)) - manilaOffset;
 }
 
 function fourCC(bytes: Uint8Array, offset: number, value: string) {

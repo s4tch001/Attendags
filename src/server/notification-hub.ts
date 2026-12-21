@@ -75,6 +75,11 @@ export class NotificationHub extends DurableObject<CloudflareEnv> {
     this.broadcast("employee", `chat-reset:${kind}`);
   }
 
+  async publishChatRetention() {
+    this.broadcast("boss", "chat");
+    this.broadcast("employee", "chat");
+  }
+
   async getChatPresence(accountIds: string[]) {
     return accountIds.filter(id => this.isChatOnline(id));
   }

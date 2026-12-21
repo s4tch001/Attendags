@@ -18,7 +18,7 @@ const emptyCheckpoint: ChatCheckpoint = {
   latestId: 0, seenThrough: 0, peerSeenThrough: 0, unreadCount: 0, chatGeneration: 0, mediaGeneration: 0,
 };
 
-const messageFields = `m.id, m.sender_id AS senderId, sender.name AS senderName,
+const messageFields = `m.id, m.client_message_id AS clientMessageId, m.sender_id AS senderId, sender.name AS senderName,
   m.recipient_id AS recipientId, m.text, m.created_at AS createdAt, m.expires_at AS expiresAt,
   attachment.id AS attachmentId, attachment.byte_size AS attachmentSize`;
 
@@ -151,7 +151,7 @@ export async function sendChatMessage(account: AccountSummary, digest: string, r
           AND state = 'ready' AND lease_until = 0 AND created_at >= ?
       ))
     ON CONFLICT DO NOTHING
-    RETURNING id, sender_id AS senderId, recipient_id AS recipientId,
+    RETURNING id, client_message_id AS clientMessageId, sender_id AS senderId, recipient_id AS recipientId,
       (SELECT name FROM accounts WHERE id = sender_id) AS senderName,
       text, created_at AS createdAt, expires_at AS expiresAt, attachment_id AS attachmentId,
       (SELECT byte_size FROM chat_attachments WHERE id = attachment_id) AS attachmentSize

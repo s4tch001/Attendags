@@ -196,9 +196,11 @@ export async function readChatImageObject(
     ? { outcome: "ready", object } as const : { outcome: "missing" } as const;
 }
 
-export async function maintainChatStorage(db: D1Database, bucket: R2Bucket, now = Date.now()) {
-  await db.prepare("DELETE FROM chat_media_operations WHERE day < ?")
-    .bind(new Date(now - 2 * orphanLifetime).toISOString().slice(0, 10)).run();
+export async function maintainChatStorage(db: D1Database, bucket: R2Bucket, now = Date.now(), dailyCleanup = true) {
+  if (dailyCleanup) {
+    await db.prepare("DELETE FROM chat_media_operations WHERE day < ?")
+      .bind(new Date(now - 2 * orphanLifetime).toISOString().slice(0, 10)).run();
+  }
   // Expired text-only messages are independent of R2; photo messages disappear
   // from reads at their expiry and are deleted together with their attachments.
   await db.prepare(`
@@ -207,24 +209,32 @@ export async function maintainChatStorage(db: D1Database, bucket: R2Bucket, now 
     )
   `).bind(now).run();
 
-  await drainChatAttachments(db, bucket, now, cleanupBatchCount);
+  await drainChatAttachments(db, bucket, now, cleanupBatchCount, dailyCleanup);
 }
 
-async function drainChatAttachments(db: D1Database, bucket: R2Bucket, now: number, batches: number) {
+async function drainChatAttachments(db: D1Database, bucket: R2Bucket, now: number, batches: number, includeReadyOrphans = true) {
   for (let batch = 0; batch < batches; batch++) {
     // Atomically claim a bounded batch. A concurrent send can use only ready
     // attachments, so a claimed orphan cannot turn into an attached image.
     const { results } = await db.prepare(`
       UPDATE chat_attachments SET state = 'deleting', lease_until = ?
       WHERE id IN (
-        SELECT a.id FROM chat_attachments a LEFT JOIN chat_messages m ON m.attachment_id = a.id
-        WHERE (a.state = 'deleting' AND a.lease_until <= ?)
-          OR (a.state = 'pending' AND a.lease_until <= ?)
-          OR (a.state = 'ready' AND m.expires_at <= ?)
-          OR (a.state = 'ready' AND m.id IS NULL AND a.created_at <= ?)
-        ORDER BY a.created_at LIMIT ?
+        SELECT id FROM (
+          SELECT id, created_at FROM chat_attachments
+          WHERE state IN ('deleting', 'pending') AND lease_until <= ?
+          UNION ALL
+          SELECT a.id, a.created_at FROM chat_messages m
+          JOIN chat_attachments a ON a.id = m.attachment_id
+          WHERE m.expires_at <= ? AND a.state = 'ready'
+          ${includeReadyOrphans ? `
+          UNION ALL
+          SELECT a.id, a.created_at FROM chat_attachments a
+          WHERE a.state = 'ready' AND a.created_at <= ?
+            AND NOT EXISTS (SELECT 1 FROM chat_messages WHERE attachment_id = a.id)
+          ` : ""}
+        ) ORDER BY created_at LIMIT ?
       ) RETURNING id
-    `).bind(now + retryDelay, now, now, now, now - orphanLifetime, cleanupBatchSize).all<{ id: string }>();
+    `).bind(now + retryDelay, now, now, ...(includeReadyOrphans ? [now - orphanLifetime] : []), cleanupBatchSize).all<{ id: string }>();
     if (results.length === 0) break;
     try {
       await bucket.delete(results.map(({ id }) => objectKey(id)));

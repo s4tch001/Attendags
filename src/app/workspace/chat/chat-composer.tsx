@@ -18,12 +18,25 @@ type DraftImage = {
 type Progress = { label: string; position?: number; total?: number; bytes?: number; size?: number };
 const MAX_DRAFT_IMAGES = 30;
 
-export type ChatComposerHandle = { stageFiles: (files: File[]) => void };
+export type PendingChatMessage = {
+  clientMessageId: string;
+  recipientId: string;
+  text: string;
+  createdAt: number;
+  status: "sending" | "failed";
+  error?: string;
+};
+
+export type ChatComposerHandle = {
+  stageFiles: (files: File[]) => void;
+  retryText: (message: PendingChatMessage) => void;
+};
 
 type ComposerProps = {
   recipientId: string | null;
   resetKey: string;
   onSent: (message: ChatMessage) => void;
+  onPending: (message: PendingChatMessage) => void;
   onError: (error: string) => void;
   ref?: Ref<ChatComposerHandle>;
 };
@@ -126,6 +139,7 @@ function uploadImage(
     xhr.open("POST", `/api/chat/media?recipientId=${encodeURIComponent(recipientId)}&uploadId=${encodeURIComponent(uploadKey)}`);
     xhr.setRequestHeader("Content-Type", "image/webp");
     xhr.responseType = "json";
+    xhr.timeout = 60_000;
     const abort = () => xhr.abort();
     signal.addEventListener("abort", abort, { once: true });
     xhr.onloadend = () => signal.removeEventListener("abort", abort);
@@ -136,6 +150,7 @@ function uploadImage(
       else reject(new UploadError(body?.error || "Image upload failed. Try again.", body?.code));
     };
     xhr.onerror = () => reject(new UploadError("Image upload was interrupted. Try again."));
+    xhr.ontimeout = () => reject(new UploadError("Image upload timed out. Try again."));
     xhr.onabort = () => reject(new DOMException("Canceled", "AbortError"));
     xhr.send(data);
   });
@@ -153,7 +168,7 @@ async function postMessage(recipientId: string, text: string, clientMessageId: s
   return body.message;
 }
 
-function DraftComposer({ recipientId, onSent, onError, ref }: Omit<ComposerProps, "resetKey">) {
+function DraftComposer({ recipientId, onSent, onPending, onError, ref }: Omit<ComposerProps, "resetKey">) {
   const [text, setText] = useState("");
   const [drafts, setDrafts] = useState<DraftImage[]>([]);
   const [progress, setProgress] = useState<Progress | null>(null);
@@ -163,7 +178,7 @@ function DraftComposer({ recipientId, onSent, onError, ref }: Omit<ComposerProps
   const input = useRef<HTMLInputElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const sendController = useRef<AbortController | null>(null);
-  const textId = useRef<string | null>(null);
+  const textRequests = useRef(new Map<string, AbortController>());
 
   useLayoutEffect(() => {
     const element = textarea.current;
@@ -186,9 +201,12 @@ function DraftComposer({ recipientId, onSent, onError, ref }: Omit<ComposerProps
 
   useEffect(() => {
     active.current = true;
+    const requests = textRequests.current;
     return () => {
       active.current = false;
       sendController.current?.abort();
+      for (const controller of requests.values()) controller.abort();
+      requests.clear();
       for (const draft of draftsRef.current) {
         URL.revokeObjectURL(draft.preview);
         if (draft.uploadKey) void cancelUpload(draft.uploadKey).catch(() => {});
@@ -227,7 +245,34 @@ function DraftComposer({ recipientId, onSent, onError, ref }: Omit<ComposerProps
     }
   };
 
-  useImperativeHandle(ref, () => ({ stageFiles: (files) => { void stageFiles(files); } }));
+  const sendText = async (pending: PendingChatMessage) => {
+    const { clientMessageId, recipientId: target, text } = pending;
+    if (!active.current || target !== recipientId || textRequests.current.has(clientMessageId)) return;
+    const controller = new AbortController();
+    textRequests.current.set(clientMessageId, controller);
+    onPending({ ...pending, status: "sending", error: undefined });
+    const timeout = window.setTimeout(() => controller.abort(), 30_000);
+    const isCurrent = () => active.current && textRequests.current.get(clientMessageId) === controller;
+    try {
+      const message = await postMessage(target, text, clientMessageId, controller.signal);
+      if (isCurrent()) onSent({ ...message, clientMessageId });
+    } catch (cause) {
+      const error = cause instanceof Error ? cause.message : "Message could not be sent.";
+      if (isCurrent()) onPending({
+        ...pending,
+        status: "failed",
+        error: controller.signal.aborted ? "Message delivery timed out." : error,
+      });
+    } finally {
+      window.clearTimeout(timeout);
+      if (textRequests.current.get(clientMessageId) === controller) textRequests.current.delete(clientMessageId);
+    }
+  };
+
+  useImperativeHandle(ref, () => ({
+    stageFiles: (files) => { void stageFiles(files); },
+    retryText: (message) => { if (message.status === "failed") void sendText(message); },
+  }));
 
   const remove = (draft: DraftImage) => {
     if (busy.current) return;
@@ -238,9 +283,9 @@ function DraftComposer({ recipientId, onSent, onError, ref }: Omit<ComposerProps
     });
   };
 
-  const send = async () => {
-    const value = text.trimEnd();
-    const images = draftsRef.current;
+  const send = async (onlyDraftId?: string) => {
+    const value = onlyDraftId ? "" : text.trimEnd();
+    const images = onlyDraftId ? draftsRef.current.filter(draft => draft.id === onlyDraftId) : draftsRef.current;
     if (!recipientId || busy.current || (!value && !images.length)) return;
     busy.current = true;
     onError("");
@@ -248,18 +293,16 @@ function DraftComposer({ recipientId, onSent, onError, ref }: Omit<ComposerProps
     sendController.current = controller;
     try {
       if (value) {
-        const key = textId.current ?? crypto.randomUUID();
-        textId.current = key;
+        const pending: PendingChatMessage = {
+          clientMessageId: crypto.randomUUID(),
+          recipientId,
+          text: value,
+          createdAt: Date.now(),
+          status: "sending",
+        };
         setProgress({ label: "Sending message" });
-        try {
-          const message = await postMessage(recipientId, value, key, controller.signal);
-          if (!active.current) return;
-          onSent(message);
-          setText("");
-          textId.current = null;
-        } catch (cause) {
-          if (active.current) onError(errorMessage(cause));
-        }
+        setText("");
+        await sendText(pending);
       }
       for (let index = 0; index < images.length; index++) {
         if (!active.current || controller.signal.aborted) break;
@@ -295,7 +338,7 @@ function DraftComposer({ recipientId, onSent, onError, ref }: Omit<ComposerProps
           }
           if (!active.current) break;
           report("Sending image");
-          const message = await postMessage(recipientId, "", draft.id, controller.signal, attachmentId);
+          const message = await postMessage(recipientId, "", draft.id, AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]), attachmentId);
           if (!active.current) break;
           onSent(message);
           URL.revokeObjectURL(draft.preview);
@@ -331,7 +374,7 @@ function DraftComposer({ recipientId, onSent, onError, ref }: Omit<ComposerProps
                     aria-label={`Remove ${draft.name}`} title={`Remove ${draft.name}`}><X size={16}/></button>
                 </div>
                 <p className="mt-1 truncate text-xs text-[var(--ink-muted)]" title={draft.name}>{draft.name}</p>
-                {draft.error && <p role="alert" className="mt-1 text-xs text-[var(--error)]">{draft.error}</p>}
+                {draft.error && <p role="alert" title={draft.error} className="mt-1 text-xs text-[var(--error)]"><button type="button" onClick={() => void send(draft.id)} disabled={hasWork} className="font-semibold underline disabled:opacity-50">Retry</button> · Message failed</p>}
               </li>
             ))}
           </ul>
@@ -361,7 +404,7 @@ function DraftComposer({ recipientId, onSent, onError, ref }: Omit<ComposerProps
         <button type="button" disabled={!recipientId || hasWork} onClick={() => input.current?.click()}
           className="rounded-xl p-3 text-[var(--accent)] hover:bg-[var(--accent-soft)] disabled:opacity-40" aria-label="Attach images"><ImagePlus size={21}/></button>
         <textarea ref={textarea} value={text} rows={1} maxLength={4000} disabled={hasWork} placeholder="Write a message…" aria-label="Message"
-          onChange={(event) => { setText(event.target.value); textId.current = null; }}
+          onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); }
           }}

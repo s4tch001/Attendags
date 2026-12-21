@@ -10,11 +10,27 @@ const hooks = registerHooks({
     if (context.parentURL?.endsWith("/src/server/chat-storage.ts") && specifier === "../lib/chat-storage") {
       return next("../lib/chat-storage.ts", context);
     }
+    if (context.parentURL?.endsWith("/src/lib/chat-time.ts") && specifier === "./attendance-time") {
+      return next("./attendance-time.ts", context);
+    }
     return next(specifier, context);
   },
 });
 const { readChatImage } = await import("../src/server/chat-storage.ts");
+const { formatChatTimestamp, formatChatTooltip, formatChatImageAttribution } = await import("../src/lib/chat-time.ts");
 hooks.deregister();
+
+test("chat timestamps follow the viewer and include both actual local times", () => {
+  const winter = Date.parse("2026-12-22T04:14:00Z");
+  const summer = Date.parse("2027-07-01T04:14:00Z");
+  assert.equal(formatChatTimestamp(winter, "boss"), "Dec 21, 8:14 PM PST");
+  assert.equal(formatChatTimestamp(winter, "employee"), "Dec 22, 12:14 PM PHT");
+  assert.match(formatChatTimestamp(summer, "boss"), /PDT$/);
+  assert.match(formatChatTooltip(winter, "boss"), /^LA .*PST\nPH .*PHT$/);
+  assert.match(formatChatTooltip(winter, "employee"), /^PH .*PHT\nLA .*PST$/);
+  assert.match(formatChatImageAttribution("Tomas", winter, "boss"), /^Tomas · Los Angeles: .*PST · Philippines: .*PHT$/);
+  assert.match(formatChatImageAttribution("Tomas", winter, "employee"), /^Tomas · Philippines: .*PHT · Los Angeles: .*PST$/);
+});
 
 // Two-pixel-square RGBA fixtures encoded with the app's WebP encoder.
 const lossless = Buffer.from("UklGRiwAAABXRUJQVlA4TB8AAAAvAUAAEB8gEEjeHzqN+Z9/AUHRdctFwIfhBgwR/Q8BAA==", "base64");
@@ -64,36 +80,45 @@ test("the upload boundary enforces the real lossless WebP signature and byte cap
   assert.equal((await readChatImage(request(new Uint8Array(CHAT_IMAGE_MAX_BYTES + 1)))).outcome, "size");
 });
 
-test("annual chat cleanup starts in 2027 and preserves the entire December 31 trigger day", () => {
-  const boundary = Date.parse("2027-12-31T11:00:00Z");
-  const triggerDay = Date.parse("2027-12-30T16:00:00Z");
-  assert.equal(chatExpiresAt(Date.parse("2026-12-30T15:59:59Z")), boundary);
-  assert.equal(chatExpiresAt(Date.parse("2026-12-30T16:00:00Z")), boundary);
-  assert.equal(chatExpiresAt(triggerDay - 1), boundary);
-  assert.equal(chatExpiresAt(triggerDay), Date.parse("2028-12-31T11:00:00Z"));
-  assert.equal(chatExpiresAt(boundary), Date.parse("2028-12-31T11:00:00Z"));
-  assert.equal(chatRetentionCutoff(boundary - 1), 0);
-  assert.equal(chatRetentionCutoff(boundary), triggerDay);
-  assert.equal(chatRetentionCutoff(Date.parse("2028-06-01T00:00:00Z")), triggerDay);
+test("daily chat cleanup retains three calendar months in Manila, including leap and short months", () => {
+  const boundary = Date.parse("2026-12-20T16:00:00Z");
+  const cutoff = Date.parse("2026-09-20T16:00:00Z");
+  assert.equal(chatRetentionCutoff(boundary), cutoff);
+  assert.equal(chatExpiresAt(cutoff - 1), boundary);
+  assert.equal(chatExpiresAt(cutoff), Date.parse("2026-12-21T16:00:00Z"));
+  const april = Date.parse("2026-03-31T16:00:00Z");
+  assert.equal(chatRetentionCutoff(april), Date.parse("2025-12-31T16:00:00Z"));
+  assert.equal(chatExpiresAt(Date.parse("2025-12-31T15:59:59Z")), april);
+  // May 31 subtracts to the last day of February, with the full day retained.
+  assert.equal(chatRetentionCutoff(Date.parse("2028-05-30T16:00:00Z")), Date.parse("2028-02-28T16:00:00Z"));
+  assert.equal(chatRetentionCutoff(Date.parse("2027-05-30T16:00:00Z")), Date.parse("2027-02-27T16:00:00Z"));
+  assert.equal(chatExpiresAt(Date.parse("2027-02-27T16:00:00Z")), Date.parse("2027-05-31T16:00:00Z"));
+  assert.equal(chatExpiresAt(Date.parse("2028-02-28T16:00:00Z")), Date.parse("2028-05-31T16:00:00Z"));
   assert.equal(nextChatDeletionAt(boundary - 1), boundary);
-  assert.equal(nextChatDeletionAt(boundary), Date.parse("2028-12-31T11:00:00Z"));
+  assert.equal(nextChatDeletionAt(boundary), Date.parse("2026-12-21T16:00:00Z"));
+  for (let day = 0; day < 730; day++) {
+    const created = Date.parse("2026-01-01T12:00:00Z") + day * 86400_000;
+    const expires = chatExpiresAt(created);
+    assert.ok(chatRetentionCutoff(expires) > created);
+    assert.ok(chatRetentionCutoff(expires - 1) <= created);
+  }
 });
 
-test("annual migration recalculates existing expiry dates without clearing trigger-day messages", () => {
+test("rolling retention migration recalculates existing expiry dates consistently", () => {
   const database = new DatabaseSync(":memory:");
   try {
-    database.exec("CREATE TABLE chat_messages (created_at INTEGER, expires_at INTEGER)");
+    database.exec("CREATE TABLE chat_messages (id INTEGER PRIMARY KEY, created_at INTEGER, expires_at INTEGER)");
     const timestamps = [
-      Date.parse("2026-12-30T15:59:59Z"),
-      Date.parse("2026-12-30T16:00:00Z"),
-      Date.parse("2027-12-30T15:59:59Z"),
-      Date.parse("2027-12-30T16:00:00Z"),
-      Date.parse("2027-12-31T11:00:00Z"),
-      Date.parse("2028-01-01T00:00:00Z"),
+      Date.parse("2025-12-31T15:59:59Z"),
+      Date.parse("2026-09-20T16:00:00Z"),
+      Date.parse("2027-01-30T12:00:00Z"),
+      Date.parse("2027-02-27T16:00:00Z"),
+      Date.parse("2028-02-28T16:00:00Z"),
+      Date.parse("2026-12-20T16:00:00Z"),
     ];
-    const add = database.prepare("INSERT INTO chat_messages VALUES (?, ?)");
+    const add = database.prepare("INSERT INTO chat_messages (created_at, expires_at) VALUES (?, ?)");
     for (const createdAt of timestamps) add.run(createdAt, createdAt + 1000);
-    database.exec(readFileSync(new URL("../migrations/0018_annual_chat_retention.sql", import.meta.url), "utf8"));
+    database.exec(readFileSync(new URL("../migrations/0021_rolling_chat_retention.sql", import.meta.url), "utf8"));
     for (const { created_at, expires_at } of database.prepare("SELECT * FROM chat_messages").all()) {
       assert.equal(expires_at, chatExpiresAt(created_at));
     }

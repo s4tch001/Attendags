@@ -26,12 +26,14 @@ function securityPolicy(nonce: string, url: URL) {
 export default {
   async scheduled(controller, env) {
     const scheduledAt = controller.scheduledTime;
+    const dailyCleanup = nextChatDeletionAt(scheduledAt - 1) === scheduledAt;
     try {
-      await maintainChatStorage(env.DB, env.CHAT_MEDIA, scheduledAt);
+      await maintainChatStorage(env.DB, env.CHAT_MEDIA, scheduledAt, dailyCleanup);
     } finally {
-      // Invalidate open conversations and the unread count at the annual boundary.
-      if (nextChatDeletionAt(scheduledAt - 1) === scheduledAt) {
-        await env.NOTIFICATION_HUB.getByName(notificationHubName).publishChatReset("all");
+      // Refresh open conversations and unread counts at Manila midnight
+      // without discarding unrelated unsent drafts.
+      if (dailyCleanup) {
+        await env.NOTIFICATION_HUB.getByName(notificationHubName).publishChatRetention();
       }
     }
   },

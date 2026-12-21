@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import {
   ArrowLeft,
+  Clock3,
   ImagePlus,
   Images,
   LoaderCircle,
@@ -12,40 +13,17 @@ import {
   X,
 } from "lucide-react";
 import type { ChatMessage, ChatPage, ChatPeer } from "../../../lib/chat";
-import { nextChatDeletionAt } from "../../../lib/chat-storage";
-import { ChatComposer, type ChatComposerHandle } from "./chat-composer";
+import { formatChatImageAttribution, formatChatTimestamp, formatChatTooltip, type ChatRole } from "../../../lib/chat-time";
+import { ChatComposer, type ChatComposerHandle, type PendingChatMessage } from "./chat-composer";
 import { ChatPhotoDialog } from "./chat-photo-dialog";
 import { ChatSearchDialog } from "./chat-search-dialog";
 import { CachedChatImage, type ChatCacheScope } from "./cached-chat-image";
 import { notificationSessionChanged } from "../../use-notification-stream";
 
-const time = (stamp: number) =>
-  new Intl.DateTimeFormat("en-PH", {
-    timeZone: "Asia/Manila",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(new Date(stamp));
-const tooltipTime = (stamp: number) =>
-  `${new Intl.DateTimeFormat("en-PH", {
-    timeZone: "Asia/Manila",
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    second: "2-digit",
-  }).format(new Date(stamp))} PHT`;
 const merge = (old: ChatMessage[], incoming: ChatMessage[]) =>
   Array.from(
     new Map([...old, ...incoming].map((item) => [item.id, item])).values(),
   ).sort((a, b) => a.id - b.id);
-
-function retentionNotice(now: number) {
-  const year = new Date(nextChatDeletionAt(now)).getUTCFullYear();
-  return `On Dec 31, ${year} at 7:00 PM PHT, Messages and images from Dec 31, ${year - 1} to Dec 30, ${year} will be deleted`;
-}
 
 function presenceStatus(peer: ChatPeer, now: number) {
   if (peer.online) return "Online";
@@ -62,10 +40,12 @@ function presenceStatus(peer: ChatPeer, now: number) {
   return `Last online ${count} ${unit}${count === 1 ? "" : "s"} ago`;
 }
 
-export function Chat({ accountId }: { accountId: string }) {
+export function Chat({ accountId, role }: { accountId: string; role: ChatRole }) {
   const queryClient = useQueryClient();
   const [now, setNow] = useState(() => Date.now());
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [pendingMessages, setPendingMessages] = useState<PendingChatMessage[]>([]);
+  const [expandedTimes, setExpandedTimes] = useState<Set<number | string>>(() => new Set());
   const [peer, setPeer] = useState<ChatPeer | null>(null);
   const [peerSeen, setPeerSeen] = useState(0);
   const [hasMore, setHasMore] = useState(false);
@@ -82,6 +62,9 @@ export function Chat({ accountId }: { accountId: string }) {
   const [media, setMedia] = useState<ChatMessage[]>([]);
   const [mediaMore, setMediaMore] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [returnToSearch, setReturnToSearch] = useState(false);
+  const [highlightedId, setHighlightedId] = useState<number | null>(null);
+  const searchJumpAttempt = useRef(0);
   const [searchRevision, setSearchRevision] = useState(0);
   const [cacheScope, setCacheScope] = useState<ChatCacheScope>([
     "chat", accountId, "conversation", null, null, null,
@@ -98,6 +81,29 @@ export function Chat({ accountId }: { accountId: string }) {
   const hasPeerSnapshot = useRef(false);
   const resetEpoch = useRef(0);
   const resetVersion = useRef<{ chat: number; media: number } | null>(null);
+
+  const time = (stamp: number) => formatChatTimestamp(stamp, role);
+  const tooltipTime = (stamp: number) => formatChatTooltip(stamp, role);
+  const galleryMonth = (stamp: number) => new Intl.DateTimeFormat(role === "boss" ? "en-US" : "en-PH", {
+    timeZone: role === "boss" ? "America/Los_Angeles" : "Asia/Manila",
+    month: "long",
+    year: "numeric",
+  }).format(new Date(stamp));
+  const resetSearch = useCallback(() => {
+    searchJumpAttempt.current++;
+    setSearchOpen(false);
+    setReturnToSearch(false);
+    setHighlightedId(null);
+    setJumpToId(null);
+  }, []);
+  const toggleTime = (id: number | string) => {
+    setExpandedTimes((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
   const fetchPage = useCallback(async (before?: number, onlyMedia = false, search?: string, fresh = false, after?: number) => {
     const queryKey = [
@@ -145,7 +151,9 @@ export function Chat({ accountId }: { accountId: string }) {
         setSelected(null);
         setMedia([]);
         setMediaMore(false);
-        setSearchOpen(false);
+        resetSearch();
+        setPendingMessages([]);
+        setExpandedTimes(new Set());
         if (clearedAll) {
           setMessages([]);
           oldest.current = null;
@@ -168,7 +176,9 @@ export function Chat({ accountId }: { accountId: string }) {
         setMedia([]);
         setMediaMore(false);
         setSelected(null);
-        setSearchOpen(false);
+        resetSearch();
+        setPendingMessages([]);
+        setExpandedTimes(new Set());
         oldest.current = null;
         newest.current = null;
       }
@@ -239,6 +249,8 @@ export function Chat({ accountId }: { accountId: string }) {
           incoming,
         ),
       );
+      const sentIds = new Set(incoming.filter((message) => message.senderId === accountId).map((message) => message.clientMessageId));
+      setPendingMessages((current) => current.filter((message) => !sentIds.has(message.clientMessageId)));
       if (changedPeer || clearedAll) setHasMore(page.hasMore);
       if (nearBottom)
         requestAnimationFrame(() => {
@@ -266,7 +278,7 @@ export function Chat({ accountId }: { accountId: string }) {
     } finally {
       if (requestGeneration === generation.current) setInitialLoading(false);
     }
-  }, [accountId, fetchPage, queryClient]);
+  }, [accountId, fetchPage, queryClient, resetSearch]);
   useEffect(() => {
     const timer = window.setTimeout(() => void refresh(), 0);
     const invalidate = () => { generation.current++; };
@@ -291,7 +303,9 @@ export function Chat({ accountId }: { accountId: string }) {
       resetEpoch.current++;
       setDraftEpoch((current) => current + 1);
       queryClient.removeQueries({ queryKey: ["chat", accountId, "conversation"] });
-      setSearchOpen(false);
+      resetSearch();
+      setPendingMessages([]);
+      setExpandedTimes(new Set());
       setSelected(null);
       setMessages([]);
       setMedia([]);
@@ -310,7 +324,7 @@ export function Chat({ accountId }: { accountId: string }) {
     };
     window.addEventListener(notificationSessionChanged, sessionChanged);
     return () => window.removeEventListener(notificationSessionChanged, sessionChanged);
-  }, [accountId, queryClient, refresh]);
+  }, [accountId, queryClient, refresh, resetSearch]);
   useEffect(() => {
     const reset = (event: Event) => {
       const kind = (event as CustomEvent<"all" | "media">).detail;
@@ -319,7 +333,9 @@ export function Chat({ accountId }: { accountId: string }) {
       resetEpoch.current++;
       setDraftEpoch((current) => current + 1);
       queryClient.removeQueries({ queryKey: ["chat", accountId, "conversation"] });
-      setSearchOpen(false);
+      resetSearch();
+      setPendingMessages([]);
+      setExpandedTimes(new Set());
       setSelected(null);
       setMedia([]);
       setMediaMore(false);
@@ -343,7 +359,7 @@ export function Chat({ accountId }: { accountId: string }) {
     };
     window.addEventListener("chat:reset", reset);
     return () => window.removeEventListener("chat:reset", reset);
-  }, [accountId, queryClient, refresh]);
+  }, [accountId, queryClient, refresh, resetSearch]);
   useEffect(() => {
     const preventFileNavigation = (event: DragEvent) => {
       if (Array.from(event.dataTransfer?.types ?? []).includes("Files"))
@@ -456,6 +472,39 @@ export function Chat({ accountId }: { accountId: string }) {
     galleryOpen.current = false;
     setGallery(false);
   };
+  const jumpToMessage = async (id: number) => {
+    const attempt = ++searchJumpAttempt.current;
+    const epoch = resetEpoch.current;
+    if (!messages.some((message) => message.id === id && message.expiresAt > Date.now())) {
+      let before = oldest.current !== null && id < oldest.current ? oldest.current : undefined;
+      const incoming: ChatMessage[] = [];
+      let found = false;
+      let more = false;
+      do {
+        const page = await fetchPage(before);
+        if (attempt !== searchJumpAttempt.current || epoch !== resetEpoch.current) return;
+        if ((page.peer?.id ?? null) !== peerId.current || page.chatGeneration !== resetVersion.current?.chat || page.mediaGeneration !== resetVersion.current?.media) {
+          void refresh();
+          throw new Error("Conversation changed.");
+        }
+        incoming.push(...page.items);
+        found = page.items.some((message) => message.id === id);
+        const next = page.items.at(-1)?.id;
+        more = page.hasMore;
+        if (found || !more || next === undefined || next <= id) break;
+        before = next;
+      } while (more);
+      if (!found) throw new Error("This message is no longer available.");
+      setMessages((current) => merge(current, incoming));
+      const oldestIncoming = incoming.at(-1)?.id;
+      if (oldestIncoming !== undefined && (oldest.current === null || oldestIncoming < oldest.current)) setHasMore(more);
+    }
+    setSearchOpen(false);
+    setReturnToSearch(true);
+    closeGallery();
+    setHighlightedId(id);
+    setJumpToId(id);
+  };
   const loadPhotoPage = useCallback(async (before?: number, after?: number) => {
     const epoch = resetEpoch.current;
     const page = await fetchPage(before, true, undefined, false, after);
@@ -472,6 +521,7 @@ export function Chat({ accountId }: { accountId: string }) {
   const onSent = (message: ChatMessage) => {
     if (draftEpoch !== resetEpoch.current || message.recipientId !== peerId.current || message.senderId !== accountId) return;
     setMessages((current) => merge(current, [message]));
+    setPendingMessages((current) => current.filter((item) => item.clientMessageId !== message.clientMessageId));
     void queryClient.invalidateQueries({
       queryKey: ["chat", accountId, "conversation"],
       predicate: ({ queryKey }) => queryKey[6] === "search" ||
@@ -483,6 +533,22 @@ export function Chat({ accountId }: { accountId: string }) {
       if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
     });
   };
+  const onPending = (message: PendingChatMessage) => {
+    if (draftEpoch !== resetEpoch.current || message.recipientId !== peerId.current) return;
+    if (messages.some((item) => item.senderId === accountId && item.clientMessageId === message.clientMessageId)) return;
+    setPendingMessages((current) => [
+      ...current.filter((item) => item.clientMessageId !== message.clientMessageId),
+      message,
+    ]);
+    if (message.status === "sending") {
+      requestAnimationFrame(() => {
+        if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
+      });
+    }
+  };
+  const sentIds = new Set(messages.filter((item) => item.senderId === accountId).map((item) => item.clientMessageId));
+  const visiblePending = pendingMessages.filter((message) => !sentIds.has(message.clientMessageId));
+  const messageRows = [...messages, ...visiblePending].sort((a, b) => a.createdAt - b.createdAt);
   return (
     <div
       onDragEnter={(event) => {
@@ -553,7 +619,10 @@ export function Chat({ accountId }: { accountId: string }) {
         </div>
         <button
           type="button"
-          onClick={() => setSearchOpen(true)}
+          onClick={() => {
+            setHighlightedId(null);
+            setSearchOpen(true);
+          }}
           disabled={!peer}
           className="rounded-xl p-2.5 text-[var(--accent)] hover:bg-[var(--accent-soft)] disabled:opacity-40"
           aria-label="Search messages"
@@ -573,8 +642,15 @@ export function Chat({ accountId }: { accountId: string }) {
         </button>
       </header>
       <div className="shrink-0 bg-[var(--accent-soft)] px-3 py-1.5 text-center text-xs text-[var(--ink-muted)]">
-        {retentionNotice(now)}
+        Chat messages and images are kept for 3 months.
       </div>
+      {returnToSearch && !searchOpen && (
+        <div className="shrink-0 border-b border-[var(--line)] px-4 py-2">
+          <button type="button" onClick={() => { setHighlightedId(null); setSearchOpen(true); }} className="flex items-center gap-1.5 rounded-md text-sm font-semibold text-[var(--accent)] hover:underline focus-visible:outline-[var(--focus)]">
+            <ArrowLeft size={17} aria-hidden="true" /> Back to search results
+          </button>
+        </div>
+      )}
       {error && (
         <p role="alert" className="px-4 py-2 text-sm text-[var(--error)]">
           {error}
@@ -593,7 +669,7 @@ export function Chat({ accountId }: { accountId: string }) {
               </button>
               <h2 className="text-xl font-bold">Shared images</h2>
               <p className="text-sm text-[var(--ink-muted)]">
-                Images shared in this conversation · Philippine time
+                Images shared in this conversation · {role === "boss" ? "Los Angeles time" : "Philippine time"}
               </p>
             </div>
             <button
@@ -606,13 +682,7 @@ export function Chat({ accountId }: { accountId: string }) {
           <div className="min-h-0 flex-1 overflow-y-auto">
             {Array.from(
               new Set(
-                media.map((m) =>
-                  new Intl.DateTimeFormat("en-PH", {
-                    timeZone: "Asia/Manila",
-                    month: "long",
-                    year: "numeric",
-                  }).format(new Date(m.createdAt)),
-                ),
+                media.map((m) => galleryMonth(m.createdAt)),
               ),
             ).map((month) => (
               <div key={month}>
@@ -620,12 +690,7 @@ export function Chat({ accountId }: { accountId: string }) {
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
                   {media
                     .filter(
-                      (m) =>
-                        new Intl.DateTimeFormat("en-PH", {
-                          timeZone: "Asia/Manila",
-                          month: "long",
-                          year: "numeric",
-                        }).format(new Date(m.createdAt)) === month,
+                      (m) => galleryMonth(m.createdAt) === month,
                     )
                     .map(
                       (m) =>
@@ -644,7 +709,7 @@ export function Chat({ accountId }: { accountId: string }) {
                               className="aspect-square w-full object-cover"
                             />
                             <span className="block p-2 text-xs text-[var(--ink-muted)]">
-                              {m.senderName} · {time(m.createdAt)} PHT
+                              {formatChatImageAttribution(m.senderName, m.createdAt, role)}
                             </span>
                           </button>
                         ),
@@ -692,8 +757,26 @@ export function Chat({ accountId }: { accountId: string }) {
                 </p>
               </div>
             )}
-            {messages.map((m) => {
+            {messageRows.map((m) => {
+              if (!("id" in m)) {
+                const expanded = expandedTimes.has(m.clientMessageId);
+                return (
+                  <div key={m.clientMessageId} className="flex justify-end">
+                    <div className="flex min-w-0 max-w-[85%] flex-col items-end sm:max-w-[72%] lg:max-w-[65%]">
+                      <button type="button" onClick={() => toggleTime(m.clientMessageId)} aria-expanded={expanded} aria-controls={`chat-time-${m.clientMessageId}`} title={tooltipTime(m.createdAt)} className="max-w-full whitespace-pre-wrap break-words rounded-2xl bg-[var(--accent)] px-4 py-2.5 text-left text-sm text-[var(--primary-ink)] focus-visible:outline-[var(--focus)]">
+                        {m.text.trimEnd()}
+                      </button>
+                      <p className="mt-1 text-right text-xs text-[var(--ink-muted)]">
+                        <time id={`chat-time-${m.clientMessageId}`} hidden={!expanded} dateTime={new Date(m.createdAt).toISOString()} title={tooltipTime(m.createdAt)}>{time(m.createdAt)} · </time>
+                        {m.status === "sending" ? "Sending…" : <span className="text-[var(--error)]" title={m.error}><button type="button" onClick={() => composer.current?.retryText(m)} className="font-semibold underline">Retry</button> · Message failed</span>}
+                      </p>
+                    </div>
+                  </div>
+                );
+              }
               const own = m.senderId === accountId;
+              const expanded = expandedTimes.has(m.id);
+              const timeId = `chat-time-${m.id}`;
               return (
                 <div
                   key={m.id}
@@ -702,41 +785,43 @@ export function Chat({ accountId }: { accountId: string }) {
                   className={`flex ${own ? "justify-end" : "justify-start"}`}
                 >
                   <div className={`flex min-w-0 max-w-[85%] flex-col sm:max-w-[72%] lg:max-w-[65%] ${own ? "items-end" : "items-start"}`}>
-                    <p
-                      className={`mb-1 text-xs text-[var(--ink-muted)] ${own ? "text-right" : ""}`}
-                    >
-                      {m.senderName}
-                    </p>
                     <div
                       title={tooltipTime(m.createdAt)}
-                      className={`w-fit max-w-full overflow-hidden rounded-2xl px-4 py-2.5 ${own ? "bg-[var(--accent)] text-[var(--primary-ink)]" : "bg-[var(--page)]"}`}
+                      className={`relative w-fit max-w-full overflow-hidden rounded-2xl ${m.attachment ? "px-4 py-2.5" : ""} ${highlightedId === m.id ? "bg-amber-200 text-amber-950 ring-2 ring-amber-400 ring-offset-2 ring-offset-[var(--surface)]" : own ? "bg-[var(--accent)] text-[var(--primary-ink)]" : "bg-[var(--page)]"}`}
                     >
-                      {m.attachment && (
-                        <button
-                          type="button"
-                          onClick={() => setSelected(m)}
-                          aria-label="Open shared image"
-                          title={tooltipTime(m.createdAt)}
-                        >
-                          <CachedChatImage
-                            scope={cacheScope}
-                            message={m}
-                            alt="Shared image"
-                            className="my-1 max-h-80 rounded-lg object-contain"
-                          />
+                      {m.attachment ? (
+                        <>
+                          <button type="button" onClick={() => toggleTime(m.id)} aria-expanded={expanded} aria-controls={timeId} aria-label={expanded ? "Hide message date and time" : "Show message date and time"} className="absolute right-1 top-1 z-10 grid h-8 w-8 place-items-center rounded-full border border-[var(--line)] bg-[var(--surface)] text-[var(--accent)] shadow-sm focus-visible:outline-2 focus-visible:outline-[var(--focus)]">
+                            <Clock3 size={15} aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSelected(m)}
+                            aria-label="Open shared image"
+                            title={tooltipTime(m.createdAt)}
+                            className="relative block max-w-full rounded-lg focus-visible:outline-[var(--focus)]"
+                          >
+                            <CachedChatImage
+                              scope={cacheScope}
+                              message={m}
+                              alt="Shared image"
+                              className="my-1 max-h-[min(16rem,40dvh)] w-auto max-w-full rounded-lg object-contain"
+                            />
+                          </button>
+                          {m.text && <p className="pointer-events-none relative whitespace-pre-wrap break-words text-sm">{m.text.trimEnd()}</p>}
+                        </>
+                      ) : (
+                        <button type="button" onClick={() => toggleTime(m.id)} aria-expanded={expanded} aria-controls={timeId} className="block max-w-full whitespace-pre-wrap break-words px-4 py-2.5 text-left text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--focus)]">
+                          {m.text?.trimEnd()}
                         </button>
-                      )}
-                      {m.text && (
-                        <p className="whitespace-pre-wrap break-words text-sm">
-                          {m.text.trimEnd()}
-                        </p>
                       )}
                     </div>
                     <p
+                      hidden={!expanded && !own}
                       className={`mt-1 text-xs text-[var(--ink-muted)] ${own ? "text-right" : ""}`}
                     >
-                      {time(m.createdAt)} PHT
-                      {own ? (m.id <= peerSeen ? " · Seen" : " · Sent") : ""}
+                      <time id={timeId} hidden={!expanded} dateTime={new Date(m.createdAt).toISOString()} title={tooltipTime(m.createdAt)}>{time(m.createdAt)}{own ? " · " : ""}</time>
+                      {own ? (m.id <= peerSeen ? "Seen" : "Sent") : ""}
                     </p>
                   </div>
                 </div>
@@ -746,25 +831,21 @@ export function Chat({ accountId }: { accountId: string }) {
         </>
       )}
       <div hidden={gallery} className="max-h-[55%] shrink-0 overflow-y-auto">
-        <ChatComposer ref={composer} recipientId={peer?.id ?? null} resetKey={`${cacheScope.join(":")}:${draftEpoch}`} onSent={onSent} onError={setError} />
+        <ChatComposer ref={composer} recipientId={peer?.id ?? null} resetKey={`${cacheScope.join(":")}:${draftEpoch}`} onSent={onSent} onPending={onPending} onError={setError} />
       </div>
       {selected && (
-        <ChatPhotoDialog key={selected.id} message={selected} cacheScope={cacheScope} onClose={() => setSelected(null)} loadPage={loadPhotoPage} formatTime={time} formatTooltip={tooltipTime} />
+        <ChatPhotoDialog key={selected.id} message={selected} cacheScope={cacheScope} onClose={() => setSelected(null)} loadPage={loadPhotoPage} role={role} now={now} />
       )}
-      {searchOpen && (
+      {(searchOpen || returnToSearch) && (
         <ChatSearchDialog
+          open={searchOpen}
           searchPage={searchPage}
-          close={() => setSearchOpen(false)}
+          close={resetSearch}
           revision={searchRevision}
           now={now}
-          loadedMessages={messages}
           formatTime={time}
           formatTooltip={tooltipTime}
-          jumpTo={(id) => {
-            setSearchOpen(false);
-            closeGallery();
-            setJumpToId(id);
-          }}
+          jumpTo={jumpToMessage}
         />
       )}
     </div>

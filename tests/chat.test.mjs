@@ -186,7 +186,12 @@ test("client message IDs make ambiguous text and image sends idempotent without 
   const imageKey = "00000000-0000-0000-0000-000000000002";
   const first = await sendChatMessage(boss, "boss-session", employee.id, "Retry me", null, key);
   assert.ok(first);
-  assert.equal((await sendChatMessage(boss, "boss-session", employee.id, "Retry me", null, key.toUpperCase())).id, first.id);
+  assert.equal(first.clientMessageId, key);
+  const retried = await sendChatMessage(boss, "boss-session", employee.id, "Retry me", null, key.toUpperCase());
+  assert.equal(retried.id, first.id);
+  assert.equal(retried.clientMessageId, key);
+  const history = await readChat(boss, Number.MAX_SAFE_INTEGER, false);
+  assert.equal(history.items[0].clientMessageId, key);
   assert.equal(await sendChatMessage(boss, "boss-session", employee.id, "Different text", null, key), null);
   assert.equal(await sendChatMessage(boss, "employee-session", employee.id, "Retry me", null, key), null);
   assert.notEqual((await sendChatMessage(employee, "employee-session", boss.id, "Retry me", null, key)).id, first.id);

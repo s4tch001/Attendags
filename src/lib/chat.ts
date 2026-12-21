@@ -17,6 +17,7 @@ export type ChatAttachment = {
 
 export type ChatMessage = {
   id: number;
+  clientMessageId: string | null;
   senderId: string;
   senderName: string;
   recipientId: string;
