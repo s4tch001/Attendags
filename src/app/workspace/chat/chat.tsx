@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
 import {
   ArrowLeft,
   ImagePlus,
@@ -531,6 +532,11 @@ export function Chat({ accountId }: { accountId: string }) {
         </div>
       )}
       <header className="flex shrink-0 items-center gap-2 border-b border-[var(--line)] px-3 py-2 sm:gap-3 sm:px-6 sm:py-3 [@media(max-height:500px)]:py-1">
+        <Link href="/workspace" prefetch={false} aria-label="Back to calendar" title="Back to calendar"
+          className="flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl px-2 text-sm font-semibold text-[var(--accent)] hover:bg-[var(--accent-soft)] focus-visible:outline-[var(--focus)]">
+          <ArrowLeft size={20} aria-hidden="true" />
+          <span className="hidden md:inline">Calendar</span>
+        </Link>
         <div className="relative grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[var(--accent-soft)] font-bold text-[var(--accent)]">
           {peer?.name?.slice(0, 1).toUpperCase() ?? "?"}
           <span
