@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { ImagePlus, LoaderCircle, Send, X } from "lucide-react";
 import type { ChatMessage } from "../../../lib/chat";
 import { CHAT_IMAGE_MAX_BYTES, isLosslessWebP, sourceChatImageType } from "../../../lib/chat-storage";
@@ -161,8 +161,23 @@ function DraftComposer({ recipientId, onSent, onError, ref }: Omit<ComposerProps
   const busy = useRef(false);
   const active = useRef(true);
   const input = useRef<HTMLInputElement>(null);
+  const textarea = useRef<HTMLTextAreaElement>(null);
   const sendController = useRef<AbortController | null>(null);
   const textId = useRef<string | null>(null);
+
+  useLayoutEffect(() => {
+    const element = textarea.current;
+    if (!element) return;
+    function resize() {
+      if (!element) return;
+      element.style.height = "auto";
+      const borderHeight = element.offsetHeight - element.clientHeight;
+      element.style.height = `${element.scrollHeight + borderHeight}px`;
+    }
+    resize();
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, [text]);
 
   function updateDrafts(update: (current: DraftImage[]) => DraftImage[]) {
     draftsRef.current = update(draftsRef.current);
@@ -345,12 +360,12 @@ function DraftComposer({ recipientId, onSent, onError, ref }: Omit<ComposerProps
           }} />
         <button type="button" disabled={!recipientId || hasWork} onClick={() => input.current?.click()}
           className="rounded-xl p-3 text-[var(--accent)] hover:bg-[var(--accent-soft)] disabled:opacity-40" aria-label="Attach images"><ImagePlus size={21}/></button>
-        <textarea value={text} rows={1} maxLength={4000} disabled={hasWork} placeholder="Write a message…" aria-label="Message"
+        <textarea ref={textarea} value={text} rows={1} maxLength={4000} disabled={hasWork} placeholder="Write a message…" aria-label="Message"
           onChange={(event) => { setText(event.target.value); textId.current = null; }}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); }
           }}
-          className="max-h-32 min-h-12 min-w-0 flex-1 resize-y rounded-xl border border-[var(--line)] bg-[var(--page)] px-4 py-3 text-sm outline-[var(--focus)] disabled:opacity-60"/>
+          className="max-h-32 min-h-12 min-w-0 flex-1 resize-none overflow-y-auto rounded-xl border border-[var(--line)] bg-[var(--page)] px-4 py-3 text-sm outline-[var(--focus)] disabled:opacity-60"/>
         <button type="submit" disabled={!recipientId || hasWork || (!text.trim() && !drafts.length)}
           className="rounded-xl bg-[var(--accent)] p-3 text-[var(--primary-ink)] disabled:opacity-40" aria-label="Send message">
           {hasWork ? <LoaderCircle className="motion-safe:animate-spin" size={21}/> : <Send size={21}/>}

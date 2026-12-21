@@ -44,7 +44,7 @@ const merge = (old: ChatMessage[], incoming: ChatMessage[]) =>
 
 function retentionNotice(now: number) {
   const year = new Date(nextChatDeletionAt(now)).getUTCFullYear();
-  return `Messages and images from Dec 31, ${year - 1} to Dec 30, ${year} (and older) will be deleted on Dec 31, ${year} at 7:00 PM PHT. Messages from the trigger day are kept.`;
+  return `On Dec 31, ${year} at 7:00 PM PHT, Messages and images from Dec 31, ${year - 1} to Dec 30, ${year} will be deleted`;
 }
 
 function presenceStatus(peer: ChatPeer, now: number) {
