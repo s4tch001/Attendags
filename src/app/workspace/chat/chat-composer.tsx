@@ -224,7 +224,7 @@ function DraftComposer({ recipientId, onSent, onError, ref }: Omit<ComposerProps
   };
 
   const send = async () => {
-    const value = text.trim();
+    const value = text.trimEnd();
     const images = draftsRef.current;
     if (!recipientId || busy.current || (!value && !images.length)) return;
     busy.current = true;

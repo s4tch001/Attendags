@@ -52,7 +52,7 @@ export async function POST(request: NextRequest) {
       (clientMessageId !== null && !isAccountId(clientMessageId))) {
       return privateJson({ error: "Invalid message." }, 400);
     }
-    const text = rawText.trim() || null;
+    const text = rawText.trimEnd() || null;
     if (!text && !attachmentId) return privateJson({ error: "Enter a message or attach an image." }, 400);
     const message = await sendChatMessage(session.account, session.digest, recipientId, text, attachmentId, clientMessageId);
     if (!message) {

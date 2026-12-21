@@ -701,7 +701,7 @@ export function Chat({ accountId }: { accountId: string }) {
                   tabIndex={-1}
                   className={`flex ${own ? "justify-end" : "justify-start"}`}
                 >
-                  <div className="min-w-0 max-w-[85%] sm:max-w-[72%] lg:max-w-[65%]">
+                  <div className={`flex min-w-0 max-w-[85%] flex-col sm:max-w-[72%] lg:max-w-[65%] ${own ? "items-end" : "items-start"}`}>
                     <p
                       className={`mb-1 text-xs text-[var(--ink-muted)] ${own ? "text-right" : ""}`}
                     >
@@ -709,7 +709,7 @@ export function Chat({ accountId }: { accountId: string }) {
                     </p>
                     <div
                       title={tooltipTime(m.createdAt)}
-                      className={`overflow-hidden rounded-2xl px-4 py-2.5 ${own ? "bg-[var(--accent)] text-[var(--primary-ink)]" : "bg-[var(--page)]"}`}
+                      className={`w-fit max-w-full overflow-hidden rounded-2xl px-4 py-2.5 ${own ? "bg-[var(--accent)] text-[var(--primary-ink)]" : "bg-[var(--page)]"}`}
                     >
                       {m.attachment && (
                         <button
@@ -728,7 +728,7 @@ export function Chat({ accountId }: { accountId: string }) {
                       )}
                       {m.text && (
                         <p className="whitespace-pre-wrap break-words text-sm">
-                          {m.text}
+                          {m.text.trimEnd()}
                         </p>
                       )}
                     </div>
