@@ -164,7 +164,7 @@ export function AttendanceCalendar({ role, accountId, employeeId, employeeName, 
           <div className="calendar-toolbar-actions">
             {role === "boss" && (
               <button type="button" className="outline-button calendar-payment-action" aria-haspopup="dialog" aria-controls="payments-dialog"
-                disabled={!employeeId} onClick={() => setPaymentOpen(true)}>Payments</button>
+                disabled={!employeeId} onClick={() => setPaymentOpen(true)}>Status</button>
             )}
             <div className="calendar-date-actions">
               {inCurrentMonth
@@ -186,7 +186,7 @@ export function AttendanceCalendar({ role, accountId, employeeId, employeeName, 
             </div>
           ))}
         </dl>
-        <h2 className="calendar-totals-title" id="payment-totals-title">Monthly payments</h2>
+        <h2 className="calendar-totals-title" id="payment-totals-title">Monthly status</h2>
         <dl className="calendar-payment-totals" aria-labelledby="payment-totals-title">
           <div><dt><PaymentBadge paid /></dt><dd>{paidCount}</dd></div>
           <div><dt><PaymentBadge paid={false} /></dt><dd>{payableDates.length - paidCount}</dd></div>
@@ -210,7 +210,7 @@ export function AttendanceCalendar({ role, accountId, employeeId, employeeName, 
             return (
               <li key={workDate}>
                 <button type="button" className="calendar-day" data-date={workDate} data-status={status}
-                  aria-label={`${formatCalendarDate(workDate)}, ${statusLabel}${payable ? (paid ? ", Paid" : ", Unpaid") : ""}`} aria-current={isToday ? "date" : undefined}
+                  aria-label={`${formatCalendarDate(workDate)}, ${statusLabel}${payable ? (paid ? ", P" : ", U") : ""}`} aria-current={isToday ? "date" : undefined}
                   aria-haspopup="dialog" onClick={() => setSelectedDate(workDate)}>
                   <time className="calendar-day-date" dateTime={workDate}>
                     <span className="calendar-card-weekday">{weekday}</span><span>{number}</span>

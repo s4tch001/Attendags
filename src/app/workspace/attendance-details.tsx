@@ -34,8 +34,8 @@ export function AttendanceDetails({ record }: { record: AttendanceRecord }) {
       )}
       {isPayable(status) && (
         <div className="grid gap-1 text-sm">
-          <p className="flex items-center gap-2 font-semibold">Payment <PaymentBadge paid={record.paymentPaid === 1} /></p>
-          {record.paymentNote && <p className="whitespace-pre-wrap wrap-anywhere text-(--ink-muted)">Payment note · {record.paymentNote}</p>}
+          <p className="flex items-center gap-2 font-semibold">Status <PaymentBadge paid={record.paymentPaid === 1} /></p>
+          {record.paymentNote && <p className="whitespace-pre-wrap wrap-anywhere text-(--ink-muted)">Status note · {record.paymentNote}</p>}
         </div>
       )}
       <DualTimestamp label={creationLabel} instant={record.submittedAt} />

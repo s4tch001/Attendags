@@ -151,7 +151,7 @@ export function AccountsPanel({ initialAccounts, initialSupervisors }: {
           <button type="button" className="primary-button" ref={node => { roleActions.current.supervisor = node; }}
             onClick={() => openEditor({ action: "create", role: "supervisor" })}>Create supervisor account</button>
         </div>
-        <p className="mt-3 text-sm text-(--ink-muted)">Supervisors can view attendance, payments, notifications, and activity.</p>
+        <p className="mt-3 text-sm text-(--ink-muted)">Supervisors can view attendance, status, notifications, and activity.</p>
         {supervisorError && <p className="mt-3 text-sm text-(--error)" role="alert">{supervisorError}
           <button type="button" className="ml-2 underline" onClick={() => void loadSupervisors(history)}>Retry</button>
         </p>}

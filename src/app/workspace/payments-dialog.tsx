@@ -13,7 +13,7 @@ import { CalendarMonthNav } from "./calendar-month-nav";
 type PaymentMonth = { statuses: MonthStatuses; payments: MonthPayments; readStartedAt: number; employeeId: string | null };
 
 export function PaymentBadge({ paid }: { paid: boolean }) {
-  return <span className="payment-badge" data-paid={paid} aria-label={paid ? "Paid" : "Unpaid"}>{paymentLabel(paid)}</span>;
+  return <span className="payment-badge" data-paid={paid} aria-label={paymentLabel(paid)}>{paymentLabel(paid)}</span>;
 }
 
 export function PaymentsDialog({ initialMonth, employeeId, employeeName, accountId, initialStatuses, initialPayments, paymentUpdates, onClose, onSaved }: {
@@ -52,8 +52,8 @@ export function PaymentsDialog({ initialMonth, employeeId, employeeName, account
   const paidDates = new Set(eligible.filter(alreadyPaid));
   const selectionGroups = [
     { label: "Select All", dates: eligible },
-    { label: "Select all unpaid", dates: eligible.filter(date => !paidDates.has(date)) },
-    { label: "Select all paid", dates: [...paidDates] },
+    { label: "Select all U", dates: eligible.filter(date => !paidDates.has(date)) },
+    { label: "Select all P", dates: [...paidDates] },
   ];
 
   useEffect(() => {
@@ -70,12 +70,12 @@ export function PaymentsDialog({ initialMonth, employeeId, employeeName, account
         const data = await response.json() as PaymentMonth;
         if (controller.signal.aborted) return;
         if (data.employeeId !== employeeId) {
-          setLoadError("The active employee changed. Reopen Payments to continue.");
+          setLoadError("The active employee changed. Reopen Status to continue.");
           return;
         }
         setMonths(current => ({ ...current, [month]: data }));
       } catch {
-        if (!controller.signal.aborted) setLoadError("Unable to load payments for this month.");
+        if (!controller.signal.aborted) setLoadError("Unable to load status for this month.");
       }
     }
     void loadMonth();
@@ -123,7 +123,7 @@ export function PaymentsDialog({ initialMonth, employeeId, employeeName, account
       });
       if (!response.ok) {
         const result = await response.json() as { error?: string };
-        setFeedback({ text: result.error ?? "Unable to save payments.", error: true });
+        setFeedback({ text: result.error ?? "Unable to save status.", error: true });
         if (response.status === 409) {
           if (usingCalendarMonth) onSaved();
           else setMonths(current => ({ ...current, [month]: undefined }));
@@ -131,13 +131,13 @@ export function PaymentsDialog({ initialMonth, employeeId, employeeName, account
         return;
       }
       const result = await response.json() as { changes: PaymentChange[] };
-      setFeedback({ text: `${checked.length} ${checked.length === 1 ? "date" : "dates"} marked ${paid ? "paid" : "unpaid"}.` });
+      setFeedback({ text: `${checked.length} ${checked.length === 1 ? "date" : "dates"} marked ${paymentLabel(paid)}.` });
       setSelected([]);
       setNote("");
       setClearNote(false);
       onSaved(result.changes);
     } catch {
-      setFeedback({ text: "Unable to save payments. Try again.", error: true });
+      setFeedback({ text: "Unable to save status. Try again.", error: true });
     } finally {
       setPending(false);
     }
@@ -148,10 +148,10 @@ export function PaymentsDialog({ initialMonth, employeeId, employeeName, account
       onClose={onClose} onCancel={event => { if (pending) event.preventDefault(); }}>
       <div className="attendance-dialog-header">
         <div>
-          <h2 id="payments-title">Payments</h2>
+          <h2 id="payments-title">Status</h2>
           {employeeName && <p>{employeeName}</p>}
         </div>
-        <button type="button" className="icon-button" aria-label="Close payments" disabled={pending} onClick={() => dialog.current?.close()}>
+        <button type="button" className="icon-button" aria-label="Close status" disabled={pending} onClick={() => dialog.current?.close()}>
           <X size={20} aria-hidden="true" />
         </button>
       </div>
@@ -165,7 +165,7 @@ export function PaymentsDialog({ initialMonth, employeeId, employeeName, account
                 setLoadAttempt(value => value + 1);
               }}>Retry</button>
             </div>
-          : <p className="text-sm text-(--ink-muted)" role="status">Loading payments…</p>)}
+          : <p className="text-sm text-(--ink-muted)" role="status">Loading status…</p>)}
         {ready && <fieldset className="grid gap-2" disabled={pending}>
           <legend className="font-semibold">Select attendance dates</legend>
           <div className="flex flex-wrap items-center gap-x-5">
@@ -206,19 +206,19 @@ export function PaymentsDialog({ initialMonth, employeeId, employeeName, account
           </div>
         </fieldset>}
         <label className="form-field">
-          <span>Payment note (optional)</span>
+          <span>Status note (optional)</span>
           <textarea value={note} onChange={event => setNote(event.target.value)} rows={2} maxLength={maxAttendanceText}
             disabled={!ready || pending || clearNote} placeholder="Leave blank to keep existing notes" />
         </label>
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={clearNote} disabled={!ready || pending} onChange={event => setClearNote(event.target.checked)} />
-          Clear existing payment notes
+          Clear existing status notes
         </label>
         {feedback && <p className={feedback.error ? "text-sm text-(--error)" : "text-sm text-(--accent)"}
           role={feedback.error ? "alert" : "status"}>{feedback.text}</p>}
         <div className="flex flex-wrap justify-end gap-2">
-          <button type="submit" value="unpaid" className="outline-button" disabled={pending || !checked.length}>Mark unpaid</button>
-          <button type="submit" value="paid" className="primary-button" disabled={pending || !checked.length}>Mark paid</button>
+          <button type="submit" value="unpaid" className="outline-button" disabled={pending || !checked.length}>Mark U</button>
+          <button type="submit" value="paid" className="primary-button" disabled={pending || !checked.length}>Mark P</button>
         </div>
       </form>
     </dialog>

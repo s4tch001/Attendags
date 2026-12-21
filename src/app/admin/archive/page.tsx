@@ -91,8 +91,8 @@ export default async function ArchivePage({ searchParams }: {
                       {record.note && <p className="text-sm whitespace-pre-wrap text-(--ink-muted)">Note: {record.note}</p>}
                       {(record.reviewed_status === "present" || record.reviewed_status === "half_day") && (
                         <>
-                          <p className="text-sm font-semibold">Payment · {paymentLabel(record.payment_paid === 1)}</p>
-                          {record.payment_note && <p className="text-sm whitespace-pre-wrap text-(--ink-muted)">Payment note · {record.payment_note}</p>}
+                          <p className="text-sm font-semibold">Status · {paymentLabel(record.payment_paid === 1)}</p>
+                          {record.payment_note && <p className="text-sm whitespace-pre-wrap text-(--ink-muted)">Status note · {record.payment_note}</p>}
                         </>
                       )}
                       <DualTimestamp label={record.marker_name ? `Marked by ${record.marker_name}`

@@ -19,8 +19,8 @@ const labels = { attendance: "Attendance", notifications: "Notifications", activ
 const bulkActions = {
   all: {
     title: "Delete all data?", label: "Delete all data", confirmation: deleteAllConfirmation,
-    description: "This permanently deletes all attendance and payment records, notifications, and activity logs. Accounts are preserved.",
-    notice: "All attendance, payment, notification, and activity records deleted.",
+    description: "This permanently deletes all attendance and status records, notifications, and activity logs. Accounts are preserved.",
+    notice: "All attendance, status, notification, and activity records deleted.",
   },
   chats: {
     title: "Clear all chats?", label: "Clear all chats", confirmation: clearChatsConfirmation,
@@ -163,7 +163,7 @@ export function DataPanel({ initial, initialChatStatus }: { initial: AdminDataPa
         </div>
         <button type="button" className="danger-button" disabled={busy} onClick={() => confirm({ kind: "all" })}>Delete all data</button>
       </div>
-      <p className="text-sm text-(--ink-muted)">Manage attendance and payment records, notifications, and activity logs. User accounts are preserved.</p>
+      <p className="text-sm text-(--ink-muted)">Manage attendance and status records, notifications, and activity logs. User accounts are preserved.</p>
       <div className="flex flex-wrap items-center justify-between gap-3 border-y border-(--line) py-3">
         <h2 className="text-sm font-semibold">Chats</h2>
         <div className="flex flex-wrap gap-2">
